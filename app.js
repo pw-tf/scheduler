@@ -329,6 +329,29 @@ $('#main').onclick = e => {
 };
 document.addEventListener('click', e => e.target.closest('[data-close]')?.closest('dialog').close());
 $('#detail').onclick = e => e.target === e.currentTarget && e.currentTarget.close(); // tap backdrop
+// Swipe the content left/right to move a day (a week or month in those views)
+{
+  const main = $('#main'), still = matchMedia('(prefers-reduced-motion: reduce)');
+  let x0 = null, y0 = 0, dx = 0;
+  main.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; }, { passive: true });
+  main.addEventListener('touchmove', e => {
+    if (x0 === null) return;
+    dx = e.touches[0].clientX - x0;
+    const dy = e.touches[0].clientY - y0;
+    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { x0 = null; main.style.transform = ''; return; } // it's a scroll
+    main.style.transition = 'none';
+    main.style.transform = `translateX(${dx / 3}px)`;
+  }, { passive: true });
+  main.addEventListener('touchend', () => {
+    if (x0 === null) return;
+    x0 = null;
+    main.style.transition = main.style.transform = '';
+    if (Math.abs(dx) < 60) return; // snaps back
+    step(dx < 0 ? 1 : -1);
+    if (!still.matches) main.animate([{ transform: `translateX(${dx < 0 ? 48 : -48}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
+      { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+  });
+}
 document.addEventListener('keydown', e => {
   if (document.querySelector('dialog[open]') || e.target.closest('input, textarea, select')) return;
   if (e.key === 'ArrowLeft') step(-1);
