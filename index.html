@@ -72,7 +72,9 @@ button { background:none; border:0; cursor:pointer; text-align:inherit }
 .btn.danger:hover { background:color-mix(in oklch, var(--error) 14%, transparent) }
 
 main { padding:max(16px, env(safe-area-inset-top)) 16px 160px; max-width:760px; margin:0 auto; animation:in 360ms var(--ease); touch-action:pan-y pinch-zoom; transition:transform var(--t2) var(--ease) }
-body { overflow-x:clip }
+/* Swipe slides <main> sideways; clip it here so the page never gets wider than the screen
+   (that made phones zoom out for a frame and throw the fixed nav and + button around) */
+.pane { overflow-x:clip }
 main.week, main.month { max-width:1180px }
 
 /* Bottom nav on phones, icon rail from 960px */
@@ -239,7 +241,7 @@ textarea { min-height:88px; resize:vertical }
 </style>
 </head>
 <body>
-<main id="main"></main>
+<div class="pane"><main id="main"></main></div>
 
 <nav class="nav" aria-label="View">
   <button data-view="day"><span class="ico"><i data-i="list"></i></span>Day</button>
