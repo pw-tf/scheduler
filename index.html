@@ -49,18 +49,20 @@ button { background:none; border:0; cursor:pointer; text-align:inherit }
 .i { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none }
 .kicker { font:500 11px/1.3 var(--mono); letter-spacing:.18em; text-transform:uppercase; color:var(--text-muted) }
 
-/* Top bar: 56px, no page title on phones */
-.top { position:sticky; top:0; z-index:5; height:56px; display:flex; align-items:center; gap:4px; padding:0 8px; background:var(--bg-primary); border-bottom:1px solid var(--border-primary) }
-.brand { display:none; font:600 13px var(--mono); letter-spacing:.18em; text-transform:uppercase; color:var(--highlight); margin:0 16px 0 8px }
+/* No top bar: filter + Today row, then the date heading (tap it to pick a date) */
+.ctl { display:flex; align-items:center; justify-content:space-between; gap:8px }
+.head { display:flex; align-items:center; gap:4px; margin:12px 0 16px -8px }
 .ib { width:44px; height:44px; display:grid; place-items:center; border-radius:var(--r2); color:var(--text-secondary); transition:background var(--t1) var(--ease) }
 .ib:hover { background:var(--bg-hover); color:var(--text-primary) }
-.when { position:relative; min-height:44px; padding:2px 8px; border-radius:var(--r2); display:flex; flex-direction:column; justify-content:center; min-width:0 }
+.step { display:none }
+@media (hover:hover) and (pointer:fine) { .step { display:grid } } /* phones swipe instead */
+.when { min-height:44px; padding:2px 8px; border-radius:var(--r2); display:flex; flex-direction:column; justify-content:center; min-width:0 }
 .when:hover { background:var(--bg-hover) }
-.when b { font-weight:600; font-size:16px; line-height:1.2; white-space:nowrap }
-.when .kicker { font-size:10px }
+.when b { font-weight:600; font-size:22px; line-height:1.2; white-space:nowrap }
 .whenw { position:relative; min-width:0 }
 .whenw input { position:absolute; inset:0; opacity:0; pointer-events:none; width:100%; min-height:0 }
-.spacer { flex:1 }
+.setlink { display:flex; align-items:center; gap:8px; margin:40px auto 0; min-height:44px; padding:0 12px; font:500 11px var(--mono); letter-spacing:.14em; text-transform:uppercase; color:var(--text-muted) }
+.setlink .i { width:16px; height:16px }
 .btn { min-height:44px; padding:0 16px; border-radius:var(--r2); border:1px solid var(--border-secondary); font-weight:500; display:inline-flex; align-items:center; justify-content:center; gap:8px; transition:background var(--t1) var(--ease) }
 .btn:hover { background:var(--bg-hover) }
 .btn.sm { padding:0 12px; font:500 11px var(--mono); letter-spacing:.14em; text-transform:uppercase }
@@ -69,7 +71,7 @@ button { background:none; border:0; cursor:pointer; text-align:inherit }
 .btn.danger { color:var(--error); border-color:color-mix(in oklch, var(--error) 30%, transparent) }
 .btn.danger:hover { background:color-mix(in oklch, var(--error) 14%, transparent) }
 
-main { padding:16px 16px 160px; max-width:760px; margin:0 auto; animation:in 360ms var(--ease); touch-action:pan-y pinch-zoom; transition:transform var(--t2) var(--ease) }
+main { padding:max(16px, env(safe-area-inset-top)) 16px 160px; max-width:760px; margin:0 auto; animation:in 360ms var(--ease); touch-action:pan-y pinch-zoom; transition:transform var(--t2) var(--ease) }
 body { overflow-x:clip }
 main.week, main.month { max-width:1180px }
 
@@ -97,8 +99,10 @@ main.week, main.month { max-width:1180px }
 
 .list, .weekv, .card { grid-template-columns:minmax(0, 1fr) }
 .list { display:grid; gap:8px }
-.row { display:flex; align-items:stretch; background:var(--bg-secondary); border:1px solid var(--border-primary); border-radius:var(--r2); animation:in 360ms var(--ease) both; animation-delay:calc(var(--i, 0) * 35ms); transition:background var(--t1), border-color var(--t1) }
-.row:hover { background:var(--bg-tertiary); border-color:var(--border-secondary) }
+/* Priority colour: low grey, normal blue, high red. Drives row borders, flags, dots and chips. */
+.p0 { --pc:var(--text-muted) } .p1 { --pc:var(--action) } .p2 { --pc:var(--error) }
+.row { display:flex; align-items:stretch; background:var(--bg-secondary); border:1px solid color-mix(in oklch, var(--pc) 40%, transparent); border-radius:var(--r2); animation:in 360ms var(--ease) both; animation-delay:calc(var(--i, 0) * 35ms); transition:background var(--t1), border-color var(--t1) }
+.row:hover { background:var(--bg-tertiary); border-color:color-mix(in oklch, var(--pc) 75%, transparent) }
 .tick { width:44px; flex:none; display:grid; place-items:center }
 .box { width:20px; height:20px; display:grid; place-items:center; border:1.5px solid var(--border-secondary); border-radius:var(--r1); transition:background var(--t1), border-color var(--t1), transform var(--t2) var(--spring) }
 .tick:hover .box { border-color:var(--action) }
@@ -115,12 +119,13 @@ main.week, main.month { max-width:1180px }
 .tt { font-weight:500 }
 .sub { font:500 10px/1.5 var(--mono); letter-spacing:.14em; text-transform:uppercase; color:var(--text-muted) }
 .row .i { width:16px; height:16px; color:var(--text-muted) }
-.row .i-flag { color:var(--highlight) }
+.row .i-flag, .meta.pri .i { color:var(--pc) }
+.meta.p2 { color:var(--error) }
 .row.p0 .tt { font-weight:400; color:var(--text-secondary) }
 .row.done .tt { text-decoration:line-through; color:var(--text-muted) }
 .row.done .tm { color:var(--text-muted) }
 
-.seg { display:inline-flex; gap:2px; padding:2px; margin-bottom:12px; background:var(--bg-secondary); border:1px solid var(--border-primary); border-radius:var(--r3) }
+.seg { display:inline-flex; gap:2px; padding:2px; background:var(--bg-secondary); border:1px solid var(--border-primary); border-radius:var(--r3) }
 .seg button { min-height:40px; padding:0 16px; border-radius:var(--r2); font:500 11px var(--mono); letter-spacing:.14em; text-transform:uppercase; color:var(--text-muted); transition:background var(--t1) }
 .seg [aria-pressed=true] { background:var(--action-soft); color:var(--action) }
 .meta.hi, .meta.hi .i { color:var(--highlight) }
@@ -133,11 +138,8 @@ main.week, main.month { max-width:1180px }
 .notch { position:absolute; top:0; left:10px; transform:translateY(-50%); padding:1px 6px; border-radius:var(--r1); background:linear-gradient(var(--bg-primary) 50%, var(--bg-secondary) 50%); font:600 11px/1.4 var(--mono); letter-spacing:.18em; text-transform:uppercase; color:var(--notch) }
 .notch::after { content:''; position:absolute; inset:-14px -8px }
 .card.today .notch { color:var(--highlight) }
-.card .row { background:var(--bg-tertiary); border-color:transparent }
+.card .row { background:var(--bg-tertiary) }
 .card .open { min-height:48px }
-.card .row:hover { border-color:var(--border-secondary) }
-/* High priority: whole border in Highlight (after .card .row so it wins) */
-.row.p2, .card .row.p2 { border-color:color-mix(in oklch, var(--highlight) 45%, transparent) }
 .none { padding:4px 8px 6px; color:var(--text-muted); font-size:13px }
 
 /* Month grid */
@@ -150,8 +152,7 @@ main.week, main.month { max-width:1180px }
 .cell.today .n { color:var(--highlight); font-weight:700 }
 .cell[aria-pressed=true] { border-color:var(--action) }
 .dots { display:flex; flex-wrap:wrap; justify-content:center; gap:3px }
-.dots b { width:6px; height:6px; border-radius:50%; background:var(--action) }
-.dots b.p2 { background:var(--highlight) }
+.dots b { width:6px; height:6px; border-radius:50%; background:var(--pc) }
 .chips { display:none }
 
 /* Dialogs: bottom sheet on phones, centred from 600px; scale in and out */
@@ -211,8 +212,7 @@ textarea { min-height:88px; resize:vertical }
   .cell .n { align-self:flex-start; padding-left:2px }
   .dots { display:none }
   .chips { display:grid; gap:3px }
-  .chips span { font-size:12px; padding:1px 5px; border-radius:var(--r1); background:var(--action-soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-  .chips .p2 { background:var(--highlight-soft) }
+  .chips span { font-size:12px; padding:1px 5px; border-radius:var(--r1); background:color-mix(in oklch, var(--pc) 18%, transparent); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
   .chips .done { text-decoration:line-through; color:var(--text-muted) }
   .chips .more { background:none; font:500 11px var(--mono); color:var(--text-muted) }
 }
@@ -221,7 +221,6 @@ textarea { min-height:88px; resize:vertical }
   body { padding-left:80px }
   .nav { top:0; right:auto; width:80px; flex-direction:column; padding:72px 0 0; border-top:0; border-right:1px solid var(--border-primary) }
   .nav button { flex:none; height:68px }
-  .brand { display:block }
   .fab { right:24px; bottom:24px }
   main { padding-bottom:104px }
 }
@@ -240,19 +239,6 @@ textarea { min-height:88px; resize:vertical }
 </style>
 </head>
 <body>
-<header class="top">
-  <span class="brand">Scheduler</span>
-  <button class="ib" id="prev" aria-label="Previous"><i data-i="left"></i></button>
-  <span class="whenw">
-    <button class="when" id="when" aria-label="Pick a date"><span class="kicker" id="whenK"></span><b id="whenB"></b></button>
-    <input type="date" id="jump" tabindex="-1" aria-hidden="true">
-  </span>
-  <button class="ib" id="next" aria-label="Next"><i data-i="right"></i></button>
-  <span class="spacer"></span>
-  <button class="btn sm" id="todayBtn">Today</button>
-  <button class="ib" id="settingsBtn" aria-label="Settings"><i data-i="settings"></i></button>
-</header>
-
 <main id="main"></main>
 
 <nav class="nav" aria-label="View">
