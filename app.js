@@ -135,7 +135,8 @@ function monthView() {
   return `<div class="monthv">${head}${cells}</div>`;
 }
 
-function renderTop() {
+// Everyone/Mine + Today, then the date heading (tap to pick a date; arrows only show with a mouse)
+function controls() {
   const short = { day: 'numeric', month: 'short' };
   let k = S.day.slice(0, 4), b;
   if (S.view === 'day') { k = relDay(S.day) || k; b = fmtD(S.day, { weekday: 'short', ...short }); }
@@ -143,16 +144,22 @@ function renderTop() {
     const ws = weekStart(S.day), we = addDays(ws, 6);
     b = (ws.slice(5, 7) === we.slice(5, 7) ? +ws.slice(8) : fmtD(ws, short)) + ' – ' + fmtD(we, short);
   } else b = fmtD(S.day, { month: 'long' });
-  $('#whenK').textContent = k; $('#whenB').textContent = b;
+  return `<div class="ctl">${filterBar()}<button class="btn sm" data-today>Today</button></div>
+    <div class="head">
+      <button class="ib step" data-step="-1" aria-label="Previous">${icon('left')}</button>
+      <span class="whenw"><button class="when" data-pick aria-label="Pick a date"><span class="kicker">${k}</span><b>${b}</b></button>
+        <input type="date" id="jump" tabindex="-1" aria-hidden="true" value="${S.day}"></span>
+      <button class="ib step" data-step="1" aria-label="Next">${icon('right')}</button>
+    </div>`;
 }
 
 function render() {
-  renderTop();
   for (const b of document.querySelectorAll('.nav button')) b.setAttribute('aria-pressed', b.dataset.view === S.view);
   const main = $('#main');
   main.className = S.view;
-  main.innerHTML = !S.loaded ? `<div class="list">${'<div class="sk"></div>'.repeat(4)}</div>`
-    : filterBar() + (S.view === 'day' ? dayView() : S.view === 'week' ? weekView() : monthView());
+  main.innerHTML = controls() + (!S.loaded ? `<div class="list">${'<div class="sk"></div>'.repeat(4)}</div>`
+    : (S.view === 'day' ? dayView() : S.view === 'week' ? weekView() : monthView()))
+    + `<button class="setlink" data-settings>${icon('settings')}Settings</button>`;
 }
 
 function step(dir) {
@@ -183,7 +190,7 @@ function openDetails(id, day) {
   $('#dBody').innerHTML = `<h2 id="dTitle">${esc(e.title)}</h2>
     ${S.done.has(k) ? `<p class="meta hi">${icon('check')}<span>Done${S.done.get(k) ? ' by ' + esc(S.done.get(k)) : ''}</span></p>` : ''}
     <p class="meta">${icon('users')}<span>For ${e.assignee === 'All' ? 'everyone' : esc(e.assignee)}</span></p>
-    <p class="meta ${e.priority === 2 ? 'hi' : ''}">${icon('flag')}<span>${PRIORITY[e.priority]} priority</span></p>
+    <p class="meta pri p${e.priority}">${icon('flag')}<span>${PRIORITY[e.priority]} priority</span></p>
     ${e.category ? `<p class="meta">${icon('tag')}<span>${esc(e.category)}</span></p>` : ''}
     <p class="meta">${icon('repeat')}<span>${esc(describe(e))}</span></p>
     ${e.notes ? `<p class="notes">${esc(e.notes)}</p>` : ''}
@@ -308,15 +315,16 @@ function toast(msg, kind = 'ok') {
 
 // ---------- wiring ----------
 for (const el of document.querySelectorAll('[data-i]')) el.outerHTML = icon(el.dataset.i);
-$('#prev').onclick = () => step(-1);
-$('#next').onclick = () => step(1);
-$('#todayBtn').onclick = () => { S.day = today(); render(); };
 $('#add').onclick = () => openForm();
-$('#settingsBtn').onclick = () => openSettings();
-$('#when').onclick = () => { const j = $('#jump'); j.value = S.day; try { j.showPicker(); } catch { j.focus(); } };
-$('#jump').onchange = e => { if (e.target.value) { S.day = e.target.value; render(); } };
 $('.nav').onclick = e => { const b = e.target.closest('[data-view]'); if (b) { S.view = b.dataset.view; render(); } };
+$('#main').onchange = e => { if (e.target.id === 'jump' && e.target.value) { S.day = e.target.value; render(); } };
 $('#main').onclick = e => {
+  const t = e.target;
+  if (t.closest('[data-today]')) { S.day = today(); return render(); }
+  if (t.closest('[data-settings]')) return openSettings();
+  const s = t.closest('[data-step]');
+  if (s) return step(+s.dataset.step);
+  if (t.closest('[data-pick]')) { const j = $('#jump'); try { j.showPicker(); } catch { j.focus(); } return; }
   const m = e.target.closest('[data-mine]');
   if (m) { S.mine = m.dataset.mine === '1'; return render(); }
   const tk = e.target.closest('[data-tick]');
