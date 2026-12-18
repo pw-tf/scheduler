@@ -4,6 +4,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const fmtD = (s, o) => parse(s).toLocaleDateString(undefined, { timeZone: 'UTC', ...o });
 const UNITS = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' };
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const PEOPLE = ['Brett', 'Demi'];
+const PRIORITY = ['Low', 'Normal', 'High'];
 
 // Lucide line icons
 const ICONS = {
@@ -19,10 +21,13 @@ const ICONS = {
   pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>',
+  flag: '<path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/>',
+  tag: '<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
 };
-const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
+const icon = n => `<svg class="i i-${n}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
 
-const S = { view: 'day', day: today(), entries: [], loaded: false, current: null, editing: null };
+const S = { view: 'day', day: today(), entries: [], loaded: false, current: null, editing: null, mine: false, done: new Map() };
 
 // ---------- data ----------
 const arg = v => v == null ? { type: 'null' } : Number.isInteger(v) ? { type: 'integer', value: String(v) } : { type: 'text', value: String(v) };
@@ -43,16 +48,49 @@ const fail = err => err.message === 'auth' || toast(err.message === 'Failed to f
 
 // ponytail: loads every entry and expands repeats client-side; filter by date in SQL if this grows past a few thousand rows
 async function load() {
-  try { S.entries = await q('SELECT * FROM entries'); S.loaded = true; render(); } catch (e) { fail(e); }
+  try {
+    const [entries, done] = await Promise.all([q('SELECT * FROM entries'), q('SELECT entry_id, day, who FROM done')]);
+    S.entries = entries;
+    S.done = new Map(done.map(d => [key(d.entry_id, d.day), d.who]));
+    S.loaded = true;
+    render();
+  } catch (e) { fail(e); }
 }
 
 // ---------- views ----------
-const on = day => S.entries.filter(e => occursOn(e, day))
-  .sort((a, b) => (a.time || '').localeCompare(b.time || '') || a.title.localeCompare(b.title));
+// "Mine" = assigned to me or to everyone
+const mine = e => !S.mine || e.assignee === 'All' || e.assignee === localStorage.name;
+const on = day => S.entries.filter(e => mine(e) && occursOn(e, day))
+  .sort((a, b) => (a.time || '').localeCompare(b.time || '') || b.priority - a.priority || a.title.localeCompare(b.title));
 
-const row = (e, day, i) => `<button class="row" data-id="${e.id}" data-on="${day}" style="--i:${i}">
+const key = (id, day) => id + '|' + day; // completions are per occurrence
+const row = (e, day, i) => {
+  const sub = [e.category, e.assignee !== 'All' && e.assignee].filter(Boolean).map(esc).join(' · ');
+  const k = key(e.id, day), done = S.done.has(k);
+  return `<div class="row p${e.priority} ${done ? 'done' : ''}" style="--i:${i}">
+  <button class="tick" data-tick="${k}" aria-pressed="${done}" aria-label="Done: ${esc(e.title)}"><span class="box">${icon('check')}</span></button>
+  <button class="open" data-id="${e.id}" data-on="${day}">
   <span class="tm">${e.time ? esc(e.time) + (e.end_time ? `<small>${esc(e.end_time)}</small>` : '') : '<span class="kicker">All day</span>'}</span>
-  <span class="ti">${esc(e.title)}</span>${e.freq !== 'none' ? icon('repeat') : ''}</button>`;
+  <span class="ti"><span class="tt">${esc(e.title)}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</span>
+  ${e.priority === 2 ? icon('flag') : ''}${e.freq !== 'none' ? icon('repeat') : ''}</button></div>`;
+};
+
+// Optimistic: flip it on screen, roll back if the write fails
+async function tick(k) {
+  const was = S.done.has(k), prev = S.done.get(k), [id, day] = k.split('|');
+  const paint = on => document.querySelectorAll(`[data-tick="${k}"]`).forEach(b => {
+    b.setAttribute('aria-pressed', on); b.closest('.row').classList.toggle('done', on);
+  });
+  was ? S.done.delete(k) : S.done.set(k, localStorage.name);
+  paint(!was);
+  try {
+    if (was) await q('DELETE FROM done WHERE entry_id = ? AND day = ?', [+id, day]);
+    else await q('INSERT OR REPLACE INTO done (entry_id, day, who) VALUES (?, ?, ?)', [+id, day, localStorage.name]);
+  } catch (err) { was ? S.done.set(k, prev) : S.done.delete(k); paint(was); fail(err); }
+}
+
+const filterBar = () => `<div class="seg" role="group" aria-label="Show">
+  <button data-mine="0" aria-pressed="${!S.mine}">Everyone</button><button data-mine="1" aria-pressed="${S.mine}">Mine</button></div>`;
 
 function relDay(d) {
   const t = today();
@@ -90,8 +128,8 @@ function monthView() {
     return `<button class="cell ${d.slice(5, 7) !== m ? 'out' : ''} ${d === t ? 'today' : ''}" data-day="${d}" aria-pressed="${d === S.day}" style="animation-delay:${i * 6}ms"
       aria-label="${fmtD(d, { weekday: 'long', day: 'numeric', month: 'long' })}, ${items.length} ${items.length === 1 ? 'entry' : 'entries'}">
       <span class="n">${+d.slice(8)}</span>
-      <span class="dots">${'<b></b>'.repeat(Math.min(items.length, 3))}</span>
-      <span class="chips">${items.slice(0, 3).map(e => `<span>${esc(e.title)}</span>`).join('')}${items.length > 3 ? `<span class="more">+${items.length - 3}</span>` : ''}</span>
+      <span class="dots">${items.slice(0, 3).map(e => `<b class="p${e.priority}"></b>`).join('')}</span>
+      <span class="chips">${items.slice(0, 3).map(e => `<span class="p${e.priority} ${S.done.has(key(e.id, d)) ? 'done' : ''}">${esc(e.title)}</span>`).join('')}${items.length > 3 ? `<span class="more">+${items.length - 3}</span>` : ''}</span>
     </button>`;
   }).join('');
   return `<div class="monthv">${head}${cells}</div>`;
@@ -114,7 +152,7 @@ function render() {
   const main = $('#main');
   main.className = S.view;
   main.innerHTML = !S.loaded ? `<div class="list">${'<div class="sk"></div>'.repeat(4)}</div>`
-    : S.view === 'day' ? dayView() : S.view === 'week' ? weekView() : monthView();
+    : filterBar() + (S.view === 'day' ? dayView() : S.view === 'week' ? weekView() : monthView());
 }
 
 function step(dir) {
@@ -141,26 +179,38 @@ function openDetails(id, day) {
   S.current = e;
   $('#dWhen').textContent = fmtD(day, { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' +
     (e.time ? e.time + (e.end_time ? '–' + e.end_time : '') : 'All day');
+  const k = key(e.id, day);
   $('#dBody').innerHTML = `<h2 id="dTitle">${esc(e.title)}</h2>
+    ${S.done.has(k) ? `<p class="meta hi">${icon('check')}<span>Done${S.done.get(k) ? ' by ' + esc(S.done.get(k)) : ''}</span></p>` : ''}
+    <p class="meta">${icon('users')}<span>For ${e.assignee === 'All' ? 'everyone' : esc(e.assignee)}</span></p>
+    <p class="meta ${e.priority === 2 ? 'hi' : ''}">${icon('flag')}<span>${PRIORITY[e.priority]} priority</span></p>
+    ${e.category ? `<p class="meta">${icon('tag')}<span>${esc(e.category)}</span></p>` : ''}
     <p class="meta">${icon('repeat')}<span>${esc(describe(e))}</span></p>
     ${e.notes ? `<p class="notes">${esc(e.notes)}</p>` : ''}
-    <p class="meta">${icon('user')}<span>${e.who ? 'Edited by ' + esc(e.who) + ' · ' : ''}${esc(stamp(e.updated_at))}</span></p>`;
+    <p class="meta">${icon('pencil')}<span>${e.who ? 'Edited by ' + esc(e.who) + ' · ' : ''}${esc(stamp(e.updated_at))}</span></p>`;
   $('#detail').showModal();
 }
 
 $('#del').onclick = async () => {
   const e = S.current;
   if (!confirm(e.freq === 'none' ? `Delete “${e.title}”?` : `Delete every occurrence of “${e.title}”?`)) return;
-  try { await q('DELETE FROM entries WHERE id = ?', [e.id]); $('#detail').close(); toast('Deleted'); load(); } catch (err) { fail(err); }
+  try {
+    await q('DELETE FROM entries WHERE id = ?', [e.id]);
+    q('DELETE FROM done WHERE entry_id = ?', [e.id]).catch(() => {}); // leftovers are harmless
+    $('#detail').close(); toast('Deleted'); load();
+  } catch (err) { fail(err); }
 };
 $('#edit').onclick = () => openForm(S.current);
 
 // ---------- add / edit ----------
-const FIELDS = ['title', 'date', 'time', 'end_time', 'freq', 'every', 'until', 'notes'];
+const FIELDS = ['title', 'date', 'time', 'end_time', 'freq', 'every', 'until', 'notes', 'category', 'priority', 'assignee'];
 function openForm(e) {
   S.editing = e || null;
   const form = $('#entry'), el = form.elements;
   form.reset();
+  // categories are free text; suggest the ones already in use
+  $('#cats').innerHTML = [...new Set(S.entries.map(x => x.category).filter(Boolean))].sort()
+    .map(c => `<option value="${esc(c)}">`).join('');
   const v = e || { date: S.day };
   for (const k of FIELDS) if (v[k] != null) el[k].value = v[k];
   const days = (v.days || '').split(',');
@@ -193,6 +243,7 @@ $('#entry').onsubmit = async ev => {
     freq: f, every: repeats ? Math.min(99, Math.max(1, parseInt(el.every.value) || 1)) : 1,
     days: f === 'weekly' ? new FormData(form).getAll('days').join(',') : '',
     until: (repeats && el.until.value) || null, who: localStorage.name || '',
+    category: el.category.value.trim(), priority: +el.priority.value, assignee: el.assignee.value,
   };
   if (!d.title) return toast('Give it a title', 'err'), el.title.focus();
   if (!d.date) return toast('Pick a date', 'err'), el.date.focus();
@@ -213,12 +264,15 @@ $('#entry').onsubmit = async ev => {
 // ---------- settings ----------
 const applyMode = () => document.documentElement.dataset.mode =
   localStorage.mode || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
-const ready = () => localStorage.token && localStorage.name;
+const ready = () => localStorage.token && PEOPLE.includes(localStorage.name);
+const opts = list => list.map(p => `<option>${p}</option>`).join('');
+$('#sform').elements.name.innerHTML = '<option value="">Choose…</option>' + opts(PEOPLE);
+$('#entry').elements.assignee.innerHTML = opts(['All', ...PEOPLE]);
 
 function openSettings(msg) {
   const el = $('#sform').elements;
   el.name.value = localStorage.name || ''; el.token.value = localStorage.token || ''; el.mode.value = localStorage.mode || '';
-  $('#sMsg').textContent = msg || "Paste the schedule's access token (ask whoever shared it) and your name.";
+  $('#sMsg').textContent = msg || "Pick who you are and paste the schedule's access token (ask whoever shared it).";
   $('#sMsg').classList.toggle('err', !!msg);
   $('#sClose').hidden = !ready();
   $('#share').hidden = $('#forget').hidden = !localStorage.token;
@@ -229,7 +283,7 @@ $('#settings').addEventListener('cancel', e => ready() || e.preventDefault());
 $('#sform').onsubmit = e => {
   e.preventDefault();
   const el = e.target.elements, name = el.name.value.trim(), token = el.token.value.trim();
-  if (!name || !token) return toast('Your name and the token are both needed', 'err');
+  if (!name || !token) return toast('Pick who you are and paste the token', 'err');
   localStorage.name = name; localStorage.token = token;
   el.mode.value ? (localStorage.mode = el.mode.value) : localStorage.removeItem('mode');
   applyMode();
@@ -263,6 +317,10 @@ $('#when').onclick = () => { const j = $('#jump'); j.value = S.day; try { j.show
 $('#jump').onchange = e => { if (e.target.value) { S.day = e.target.value; render(); } };
 $('.nav').onclick = e => { const b = e.target.closest('[data-view]'); if (b) { S.view = b.dataset.view; render(); } };
 $('#main').onclick = e => {
+  const m = e.target.closest('[data-mine]');
+  if (m) { S.mine = m.dataset.mine === '1'; return render(); }
+  const tk = e.target.closest('[data-tick]');
+  if (tk) return tick(tk.dataset.tick);
   const r = e.target.closest('[data-id]');
   if (r) return openDetails(+r.dataset.id, r.dataset.on);
   const d = e.target.closest('[data-day]');

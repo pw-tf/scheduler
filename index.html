@@ -96,13 +96,33 @@ main.week, main.month { max-width:1180px }
 
 .list, .weekv, .card { grid-template-columns:minmax(0, 1fr) }
 .list { display:grid; gap:8px }
-.row { width:100%; min-height:56px; display:flex; align-items:center; gap:12px; padding:8px 12px; background:var(--bg-secondary); border:1px solid var(--border-primary); border-radius:var(--r2); animation:in 360ms var(--ease) both; animation-delay:calc(var(--i, 0) * 35ms); transition:background var(--t1), border-color var(--t1) }
+.row { display:flex; align-items:stretch; background:var(--bg-secondary); border:1px solid var(--border-primary); border-radius:var(--r2); animation:in 360ms var(--ease) both; animation-delay:calc(var(--i, 0) * 35ms); transition:background var(--t1), border-color var(--t1) }
 .row:hover { background:var(--bg-tertiary); border-color:var(--border-secondary) }
+.tick { width:44px; flex:none; display:grid; place-items:center }
+.box { width:20px; height:20px; display:grid; place-items:center; border:1.5px solid var(--border-secondary); border-radius:var(--r1); transition:background var(--t1), border-color var(--t1), transform var(--t2) var(--spring) }
+.tick:hover .box { border-color:var(--action) }
+.tick:active .box { transform:scale(.85) }
+.row .box .i { width:14px; height:14px; stroke-width:3; opacity:0; color:var(--on-action) }
+.row.done .box { background:var(--action); border-color:var(--action) }
+.row.done .box .i { opacity:1 }
+.open { flex:1; min-width:0; min-height:56px; display:flex; align-items:center; gap:12px; padding:8px 12px 8px 0 }
 .tm { width:52px; flex:none; font:500 13px/1.25 var(--mono); color:var(--text-secondary) }
 .tm small { display:block; font-size:12px; color:var(--text-muted) }
 .tm .kicker { font-size:10px; letter-spacing:.1em }
-.ti { flex:1; min-width:0; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.ti { flex:1; min-width:0; display:grid }
+.tt, .sub { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.tt { font-weight:500 }
+.sub { font:500 10px/1.5 var(--mono); letter-spacing:.14em; text-transform:uppercase; color:var(--text-muted) }
 .row .i { width:16px; height:16px; color:var(--text-muted) }
+.row .i-flag { color:var(--highlight) }
+.row.p0 .tt { font-weight:400; color:var(--text-secondary) }
+.row.done .tt { text-decoration:line-through; color:var(--text-muted) }
+.row.done .tm { color:var(--text-muted) }
+
+.seg { display:inline-flex; gap:2px; padding:2px; margin-bottom:12px; background:var(--bg-secondary); border:1px solid var(--border-primary); border-radius:var(--r3) }
+.seg button { min-height:40px; padding:0 16px; border-radius:var(--r2); font:500 11px var(--mono); letter-spacing:.14em; text-transform:uppercase; color:var(--text-muted); transition:background var(--t1) }
+.seg [aria-pressed=true] { background:var(--action-soft); color:var(--action) }
+.meta.hi, .meta.hi .i { color:var(--highlight) }
 .empty { display:grid; justify-items:center; gap:16px; padding:56px 16px; color:var(--text-muted); text-align:center }
 
 /* Week: notched cards */
@@ -112,8 +132,11 @@ main.week, main.month { max-width:1180px }
 .notch { position:absolute; top:0; left:10px; transform:translateY(-50%); padding:1px 6px; border-radius:var(--r1); background:linear-gradient(var(--bg-primary) 50%, var(--bg-secondary) 50%); font:600 11px/1.4 var(--mono); letter-spacing:.18em; text-transform:uppercase; color:var(--notch) }
 .notch::after { content:''; position:absolute; inset:-14px -8px }
 .card.today .notch { color:var(--highlight) }
-.card .row { background:var(--bg-tertiary); border-color:transparent; min-height:48px }
+.card .row { background:var(--bg-tertiary); border-color:transparent }
+.card .open { min-height:48px }
 .card .row:hover { border-color:var(--border-secondary) }
+/* High priority: whole border in Highlight (after .card .row so it wins) */
+.row.p2, .card .row.p2 { border-color:color-mix(in oklch, var(--highlight) 45%, transparent) }
 .none { padding:4px 8px 6px; color:var(--text-muted); font-size:13px }
 
 /* Month grid */
@@ -127,6 +150,7 @@ main.week, main.month { max-width:1180px }
 .cell[aria-pressed=true] { border-color:var(--action) }
 .dots { display:flex; flex-wrap:wrap; justify-content:center; gap:3px }
 .dots b { width:6px; height:6px; border-radius:50%; background:var(--action) }
+.dots b.p2 { background:var(--highlight) }
 .chips { display:none }
 
 /* Dialogs: bottom sheet on phones, centred from 600px; scale in and out */
@@ -187,6 +211,8 @@ textarea { min-height:88px; resize:vertical }
   .dots { display:none }
   .chips { display:grid; gap:3px }
   .chips span { font-size:12px; padding:1px 5px; border-radius:var(--r1); background:var(--action-soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .chips .p2 { background:var(--highlight-soft) }
+  .chips .done { text-decoration:line-through; color:var(--text-muted) }
   .chips .more { background:none; font:500 11px var(--mono); color:var(--text-muted) }
 }
 @media (min-width:720px) { main { padding-left:24px; padding-right:24px } }
@@ -202,9 +228,10 @@ textarea { min-height:88px; resize:vertical }
   .weekv { grid-template-columns:repeat(7, minmax(0, 1fr)); gap:8px; padding-top:12px }
   .weekv .card { min-height:200px }
   .weekv .tm { width:auto }
-  .weekv .row { flex-wrap:wrap; gap:2px 8px; align-content:center }
-  .weekv .row .ti { flex-basis:100% }
-  .weekv .row > .i { display:none }
+  .weekv .open { flex-wrap:wrap; gap:2px 8px; align-content:center }
+  .weekv .open .ti { flex-basis:100% }
+  .weekv .open > .i { display:none }
+  .weekv .tick { width:36px; align-items:start; padding-top:12px }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration:1ms !important; animation-delay:0s !important; animation-iteration-count:1 !important; transition:none !important }
@@ -248,6 +275,14 @@ textarea { min-height:88px; resize:vertical }
     <div class="dh"><span class="kicker" id="fTitle">New entry</span><button type="button" class="ib" data-close aria-label="Close"><i data-i="x"></i></button></div>
     <div class="db">
       <label class="f"><span class="kicker">Title</span><input name="title" required maxlength="120" autocomplete="off"></label>
+      <div class="two">
+        <label class="f"><span class="kicker">For</span><select name="assignee"></select></label>
+        <label class="f"><span class="kicker">Priority</span>
+          <select name="priority"><option value="0">Low</option><option value="1" selected>Normal</option><option value="2">High</option></select>
+        </label>
+      </div>
+      <label class="f"><span class="kicker">Category</span><input name="category" list="cats" maxlength="30" autocomplete="off" placeholder="e.g. School, Home, Health"></label>
+      <datalist id="cats"></datalist>
       <label class="f"><span class="kicker">Date</span><input type="date" name="date" required></label>
       <div class="two">
         <label class="f"><span class="kicker">Start</span><input type="time" name="time"></label>
@@ -289,8 +324,8 @@ textarea { min-height:88px; resize:vertical }
   <form id="sform" novalidate>
     <div class="dh"><span class="kicker" id="sTitle">Settings</span><button type="button" class="ib" data-close id="sClose" aria-label="Close"><i data-i="x"></i></button></div>
     <div class="db">
-      <p class="note" id="sMsg">Paste the schedule's access token (ask whoever shared it) and your name.</p>
-      <label class="f"><span class="kicker">Your name</span><input name="name" required maxlength="40" autocomplete="given-name"></label>
+      <p class="note" id="sMsg"></p>
+      <label class="f"><span class="kicker">You are</span><select name="name" required></select></label>
       <label class="f"><span class="kicker">Access token</span><input name="token" type="password" required autocomplete="off" spellcheck="false"></label>
       <label class="f"><span class="kicker">Theme</span>
         <select name="mode"><option value="">Follow device</option><option value="dark">Dark</option><option value="light">Light</option></select>
