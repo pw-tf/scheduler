@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="harbour">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Scheduler</title>
+<script>document.documentElement.dataset.mode = localStorage.mode || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
+<style>
+/* Harbour Dark (Dark pastel). Action = sky blue, Highlight = coral. */
+html[data-mode=dark] {
+  --bg-primary:#0c1115; --bg-secondary:#151a1f; --bg-tertiary:#1e2429; --bg-elevated:#272d33; --bg-hover:#2f363d;
+  --text-primary:#ebeff2; --text-secondary:#b2b8bd; --text-muted:#8d9398; --text-disabled:#5f6468;
+  --border-primary:#282f35; --border-secondary:#3c434a;
+  --action:#8bc6ef; --action-hover:#9dd6fe; --on-action:#0d171f; --action-soft:#1b303f;
+  --highlight:#f1aa92; --highlight-soft:#3f271e; --highlight-dim:#8e695e;
+  --success:#7ccd8e; --warning:#edbb64; --error:#f07f77;
+  --notch:color-mix(in oklch, var(--action) 80%, transparent);
+  --scrim:oklch(0 0 0 / .6); --shadow:oklch(0 0 0 / .4);
+  color-scheme:dark;
+}
+/* Harbour Light: base L 0.972 / card white / raised 0.948, accents darkened to hold 4.5:1 */
+html[data-mode=light] {
+  --bg-primary:oklch(0.972 0.004 235); --bg-secondary:oklch(1 0 0); --bg-tertiary:oklch(0.948 0.006 235);
+  --bg-elevated:oklch(1 0 0); --bg-hover:oklch(0.93 0.008 235);
+  --text-primary:oklch(0.22 0.012 235); --text-secondary:oklch(0.40 0.012 235); --text-muted:oklch(0.50 0.010 235); --text-disabled:oklch(0.70 0.008 235);
+  --border-primary:oklch(0.90 0.006 235); --border-secondary:oklch(0.82 0.008 235);
+  --action:oklch(0.50 0.11 240); --action-hover:oklch(0.45 0.11 240); --on-action:oklch(1 0 0); --action-soft:oklch(0.93 0.035 240);
+  --highlight:oklch(0.53 0.13 35); --highlight-soft:oklch(0.94 0.03 35); --highlight-dim:oklch(0.68 0.07 35);
+  --success:oklch(0.50 0.12 150); --warning:oklch(0.55 0.11 75); --error:oklch(0.52 0.16 25);
+  --notch:var(--action);
+  --scrim:oklch(0.2 0.01 235 / .4); --shadow:oklch(0.2 0.01 235 / .18);
+  color-scheme:light;
+}
+html {
+  --sans:Inter, system-ui, sans-serif; --mono:'JetBrains Mono', ui-monospace, monospace;
+  --r1:4px; --r2:6px; --r3:8px; --r4:10px;
+  --ease:cubic-bezier(0.22, 1, 0.36, 1); --spring:cubic-bezier(0.34, 1.3, 0.64, 1);
+  --t1:120ms; --t2:180ms; --t3:280ms;
+}
+*, *::before, *::after { box-sizing:border-box; margin:0 }
+body { font:15px/1.45 var(--sans); background:var(--bg-primary); color:var(--text-primary); min-height:100dvh; -webkit-tap-highlight-color:transparent }
+button, input, select, textarea { font:inherit; color:inherit }
+button { background:none; border:0; cursor:pointer; text-align:inherit }
+:focus-visible { outline:2px solid var(--action); outline-offset:2px }
+[hidden] { display:none !important }
+.i { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none }
+.kicker { font:500 11px/1.3 var(--mono); letter-spacing:.18em; text-transform:uppercase; color:var(--text-muted) }
+
+/* Top bar: 56px, no page title on phones */
+.top { position:sticky; top:0; z-index:5; height:56px; display:flex; align-items:center; gap:4px; padding:0 8px; background:var(--bg-primary); border-bottom:1px solid var(--border-primary) }
+.brand { display:none; font:600 13px var(--mono); letter-spacing:.18em; text-transform:uppercase; color:var(--highlight); margin:0 16px 0 8px }
+.ib { width:44px; height:44px; display:grid; place-items:center; border-radius:var(--r2); color:var(--text-secondary); transition:background var(--t1) var(--ease) }
+.ib:hover { background:var(--bg-hover); color:var(--text-primary) }
+.when { position:relative; min-height:44px; padding:2px 8px; border-radius:var(--r2); display:flex; flex-direction:column; justify-content:center; min-width:0 }
+.when:hover { background:var(--bg-hover) }
+.when b { font-weight:600; font-size:16px; line-height:1.2; white-space:nowrap }
+.when .kicker { font-size:10px }
+.whenw { position:relative; min-width:0 }
+.whenw input { position:absolute; inset:0; opacity:0; pointer-events:none; width:100%; min-height:0 }
+.spacer { flex:1 }
+.btn { min-height:44px; padding:0 16px; border-radius:var(--r2); border:1px solid var(--border-secondary); font-weight:500; display:inline-flex; align-items:center; justify-content:center; gap:8px; transition:background var(--t1) var(--ease) }
+.btn:hover { background:var(--bg-hover) }
+.btn.sm { padding:0 12px; font:500 11px var(--mono); letter-spacing:.14em; text-transform:uppercase }
+.btn.primary { background:var(--action); border-color:var(--action); color:var(--on-action) }
+.btn.primary:hover { background:var(--action-hover) }
+.btn.danger { color:var(--error); border-color:color-mix(in oklch, var(--error) 30%, transparent) }
+.btn.danger:hover { background:color-mix(in oklch, var(--error) 14%, transparent) }
+
+main { padding:16px 16px 160px; max-width:760px; margin:0 auto; animation:in 360ms var(--ease) both }
+main.week, main.month { max-width:1180px }
+
+/* Bottom nav on phones, icon rail from 960px */
+.nav { position:fixed; left:0; right:0; bottom:0; z-index:5; display:flex; background:var(--bg-secondary); border-top:1px solid var(--border-primary); padding-bottom:env(safe-area-inset-bottom) }
+.nav button { flex:1; height:60px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; font:500 10px var(--mono); letter-spacing:.14em; text-transform:uppercase; color:var(--text-muted) }
+.nav .ico { display:grid; place-items:center; width:48px; height:28px; border-radius:var(--r2); transition:background var(--t2) var(--ease) }
+.nav [aria-pressed=true] { color:var(--action) }
+.nav [aria-pressed=true] .ico { background:var(--action-soft) }
+.fab { position:fixed; right:16px; bottom:calc(76px + env(safe-area-inset-bottom)); z-index:5; width:56px; height:56px; border-radius:var(--r3); display:grid; place-items:center; background:var(--action); color:var(--on-action); box-shadow:0 6px 20px var(--shadow); transition:transform var(--t2) var(--spring), background var(--t1) }
+.fab:hover { background:var(--action-hover); transform:scale(1.05) }
+.fab .i { width:26px; height:26px }
+
+/* Day: week strip + list */
+.strip { display:grid; grid-template-columns:repeat(7, 1fr); gap:4px; margin-bottom:16px }
+.strip button { min-height:60px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; border-radius:var(--r2); border:1px solid transparent }
+.strip button:hover { background:var(--bg-hover) }
+.strip .dow { font:500 10px var(--mono); letter-spacing:.12em; color:var(--text-muted) }
+.strip .n { font:600 16px var(--mono) }
+.strip .today .n, .strip .today .dow { color:var(--highlight) }
+.strip [aria-pressed=true] { background:var(--action-soft); border-color:color-mix(in oklch, var(--action) 30%, transparent) }
+.strip [aria-pressed=true] .n { color:var(--action) }
+.dot { width:5px; height:5px; border-radius:50%; background:var(--text-muted) }
+.dot.no { visibility:hidden }
+
+.list, .weekv, .card { grid-template-columns:minmax(0, 1fr) }
+.list { display:grid; gap:8px }
+.row { width:100%; min-height:56px; display:flex; align-items:center; gap:12px; padding:8px 12px; background:var(--bg-secondary); border:1px solid var(--border-primary); border-radius:var(--r2); animation:in 360ms var(--ease) both; animation-delay:calc(var(--i, 0) * 35ms); transition:background var(--t1), border-color var(--t1) }
+.row:hover { background:var(--bg-tertiary); border-color:var(--border-secondary) }
+.tm { width:52px; flex:none; font:500 13px/1.25 var(--mono); color:var(--text-secondary) }
+.tm small { display:block; font-size:12px; color:var(--text-muted) }
+.tm .kicker { font-size:10px; letter-spacing:.1em }
+.ti { flex:1; min-width:0; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.row .i { width:16px; height:16px; color:var(--text-muted) }
+.empty { display:grid; justify-items:center; gap:16px; padding:56px 16px; color:var(--text-muted); text-align:center }
+
+/* Week: notched cards */
+.weekv { display:grid; gap:24px; padding-top:8px }
+.card { position:relative; display:grid; gap:6px; align-content:start; padding:22px 8px 8px; background:var(--bg-secondary); border:1px solid color-mix(in oklch, var(--action) 18%, transparent); border-radius:var(--r3) }
+.card.today { border-color:color-mix(in oklch, var(--highlight) 45%, transparent) }
+.notch { position:absolute; top:0; left:10px; transform:translateY(-50%); padding:1px 6px; border-radius:var(--r1); background:linear-gradient(var(--bg-primary) 50%, var(--bg-secondary) 50%); font:600 11px/1.4 var(--mono); letter-spacing:.18em; text-transform:uppercase; color:var(--notch) }
+.notch::after { content:''; position:absolute; inset:-14px -8px }
+.card.today .notch { color:var(--highlight) }
+.card .row { background:var(--bg-tertiary); border-color:transparent; min-height:48px }
+.card .row:hover { border-color:var(--border-secondary) }
+.none { padding:4px 8px 6px; color:var(--text-muted); font-size:13px }
+
+/* Month grid */
+.monthv { display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:4px }
+.monthv > .kicker { text-align:center; padding:4px 0 }
+.cell { min-height:60px; padding:6px 4px; display:flex; flex-direction:column; align-items:center; gap:6px; overflow:hidden; background:var(--bg-secondary); border:1px solid var(--border-primary); border-radius:var(--r2); animation:in 360ms var(--ease) both; transition:border-color var(--t1) }
+.cell:hover { border-color:var(--border-secondary) }
+.cell .n { font:500 13px var(--mono) }
+.cell.out { background:transparent; border-color:transparent; color:var(--text-muted) }
+.cell.today .n { color:var(--highlight); font-weight:700 }
+.cell[aria-pressed=true] { border-color:var(--action) }
+.dots { display:flex; flex-wrap:wrap; justify-content:center; gap:3px }
+.dots b { width:6px; height:6px; border-radius:50%; background:var(--action) }
+.chips { display:none }
+
+/* Dialogs: bottom sheet on phones, centred from 600px; scale in and out */
+dialog { width:min(560px, 100% - 16px); max-height:calc(100dvh - 24px); margin:auto auto max(8px, env(safe-area-inset-bottom)); padding:0; background:var(--bg-secondary); color:var(--text-primary); border:1px solid var(--border-secondary); border-radius:var(--r4); box-shadow:0 12px 40px var(--shadow);
+  opacity:0; transform:scale(.96); transition:opacity var(--t2) var(--ease), transform var(--t2) var(--ease), overlay var(--t2) allow-discrete, display var(--t2) allow-discrete }
+dialog[open] { opacity:1; transform:none }
+@starting-style { dialog[open] { opacity:0; transform:scale(.96) } }
+dialog::backdrop { background:var(--scrim); opacity:0; transition:opacity var(--t2), overlay var(--t2) allow-discrete, display var(--t2) allow-discrete }
+dialog[open]::backdrop { opacity:1 }
+@starting-style { dialog[open]::backdrop { opacity:0 } }
+.dh { display:flex; align-items:center; gap:8px; padding:8px 8px 0 16px }
+.dh .kicker { flex:1 }
+.db { padding:8px 16px 16px; display:grid; gap:16px }
+.df { position:sticky; bottom:0; display:flex; gap:8px; justify-content:flex-end; padding:12px 16px 16px; background:var(--bg-secondary); border-top:1px solid var(--border-primary) }
+.df .btn.danger { margin-right:auto }
+h2 { font-size:20px; font-weight:600; line-height:1.3; overflow-wrap:anywhere }
+.meta { display:flex; gap:10px; align-items:flex-start; color:var(--text-secondary); font-size:14px }
+.meta .i { width:18px; height:18px; margin-top:1px; color:var(--text-muted) }
+.notes { white-space:pre-wrap; overflow-wrap:anywhere; padding:12px; background:var(--bg-tertiary); border-radius:var(--r2) }
+.note { font-size:13px; color:var(--text-secondary) }
+.note.err { color:var(--error) }
+
+/* Form */
+.f { display:grid; gap:6px; min-width:0 }
+input:not([type=checkbox]), select, textarea { width:100%; min-height:44px; padding:8px 12px; background:var(--bg-primary); border:1px solid var(--border-secondary); border-radius:var(--r2); transition:border-color var(--t1) }
+input:focus, select:focus, textarea:focus { border-color:var(--action); outline:none }
+input[type=date], input[type=time], input[type=number] { font-family:var(--mono); font-size:14px }
+textarea { min-height:88px; resize:vertical }
+.two { display:grid; grid-template-columns:1fr 1fr; gap:12px }
+.repeat { display:grid; gap:16px; padding:12px; border:1px solid var(--border-primary); border-radius:var(--r3) }
+.every { display:flex; align-items:center; gap:8px }
+.every input { width:80px }
+.days { display:grid; grid-template-columns:repeat(7, 1fr); gap:4px }
+.days label { position:relative }
+.days input { position:absolute; opacity:0; inset:0 }
+.days span { display:grid; place-items:center; height:44px; border:1px solid var(--border-secondary); border-radius:var(--r2); font:600 12px var(--mono); transition:background var(--t1) }
+.days input:checked + span { background:var(--action); border-color:var(--action); color:var(--on-action) }
+.days input:focus-visible + span { outline:2px solid var(--action); outline-offset:2px }
+
+/* Toasts: top centre, outlined, icon, 5s. A manual popover so they sit above open dialogs. */
+#toasts { inset:12px auto auto 50%; transform:translateX(-50%); margin:0; padding:0; border:0; background:none; overflow:visible; width:min(420px, 100vw - 32px); display:grid; gap:8px; pointer-events:none }
+.toast { display:flex; align-items:center; gap:10px; padding:10px 14px; background:var(--bg-elevated); color:var(--text-primary); border:1px solid; border-radius:var(--r2); box-shadow:0 6px 20px var(--shadow); animation:pop var(--t3) var(--spring) }
+.toast.ok { border-color:color-mix(in oklch, var(--success) 30%, transparent) } .toast.ok .i { color:var(--success) }
+.toast.err { border-color:color-mix(in oklch, var(--error) 30%, transparent) } .toast.err .i { color:var(--error) }
+
+/* Skeleton: hidden for the first 300ms, then shimmer */
+.sk { height:56px; border-radius:var(--r2); opacity:0; background:linear-gradient(90deg, var(--bg-secondary) 40%, var(--bg-tertiary) 50%, var(--bg-secondary) 60%) 0 0 / 300% 100%; animation:show 1ms 300ms forwards, shimmer 1.4s linear infinite }
+
+@keyframes in { from { opacity:0; transform:translateY(4px) } }
+@keyframes pop { from { opacity:0; transform:scale(.94) } }
+@keyframes show { to { opacity:1 } }
+@keyframes shimmer { from { background-position:100% 0 } to { background-position:0 0 } }
+
+@media (min-width:600px) {
+  dialog { margin:auto }
+  .cell { min-height:104px; align-items:stretch; padding:6px }
+  .cell .n { align-self:flex-start; padding-left:2px }
+  .dots { display:none }
+  .chips { display:grid; gap:3px }
+  .chips span { font-size:12px; padding:1px 5px; border-radius:var(--r1); background:var(--action-soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .chips .more { background:none; font:500 11px var(--mono); color:var(--text-muted) }
+}
+@media (min-width:720px) { main { padding-left:24px; padding-right:24px } }
+@media (min-width:960px) {
+  body { padding-left:80px }
+  .nav { top:0; right:auto; width:80px; flex-direction:column; padding:72px 0 0; border-top:0; border-right:1px solid var(--border-primary) }
+  .nav button { flex:none; height:68px }
+  .brand { display:block }
+  .fab { right:24px; bottom:24px }
+  main { padding-bottom:104px }
+}
+@media (min-width:1024px) {
+  .weekv { grid-template-columns:repeat(7, minmax(0, 1fr)); gap:8px; padding-top:12px }
+  .weekv .card { min-height:200px }
+  .weekv .tm { width:auto }
+  .weekv .row { flex-wrap:wrap; gap:2px 8px; align-content:center }
+  .weekv .row .ti { flex-basis:100% }
+  .weekv .row > .i { display:none }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration:1ms !important; animation-delay:0s !important; animation-iteration-count:1 !important; transition:none !important }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="brand">Scheduler</span>
+  <button class="ib" id="prev" aria-label="Previous"><i data-i="left"></i></button>
+  <span class="whenw">
+    <button class="when" id="when" aria-label="Pick a date"><span class="kicker" id="whenK"></span><b id="whenB"></b></button>
+    <input type="date" id="jump" tabindex="-1" aria-hidden="true">
+  </span>
+  <button class="ib" id="next" aria-label="Next"><i data-i="right"></i></button>
+  <span class="spacer"></span>
+  <button class="btn sm" id="todayBtn">Today</button>
+  <button class="ib" id="settingsBtn" aria-label="Settings"><i data-i="settings"></i></button>
+</header>
+
+<main id="main"></main>
+
+<nav class="nav" aria-label="View">
+  <button data-view="day"><span class="ico"><i data-i="list"></i></span>Day</button>
+  <button data-view="week"><span class="ico"><i data-i="week"></i></span>Week</button>
+  <button data-view="month"><span class="ico"><i data-i="month"></i></span>Month</button>
+</nav>
+<button class="fab" id="add" aria-label="Add entry"><i data-i="plus"></i></button>
+
+<dialog id="detail" aria-labelledby="dTitle">
+  <div class="dh"><span class="kicker" id="dWhen"></span><button class="ib" data-close aria-label="Close"><i data-i="x"></i></button></div>
+  <div class="db" id="dBody"></div>
+  <div class="df">
+    <button class="btn danger" id="del"><i data-i="trash"></i>Delete</button>
+    <button class="btn primary" id="edit"><i data-i="pencil"></i>Edit</button>
+  </div>
+</dialog>
+
+<dialog id="form" aria-labelledby="fTitle">
+  <form id="entry" novalidate>
+    <div class="dh"><span class="kicker" id="fTitle">New entry</span><button type="button" class="ib" data-close aria-label="Close"><i data-i="x"></i></button></div>
+    <div class="db">
+      <label class="f"><span class="kicker">Title</span><input name="title" required maxlength="120" autocomplete="off"></label>
+      <label class="f"><span class="kicker">Date</span><input type="date" name="date" required></label>
+      <div class="two">
+        <label class="f"><span class="kicker">Start</span><input type="time" name="time"></label>
+        <label class="f"><span class="kicker">End</span><input type="time" name="end_time"></label>
+      </div>
+      <p class="note">Leave the times empty for an all-day entry.</p>
+      <label class="f"><span class="kicker">Repeat</span>
+        <select name="freq">
+          <option value="none">Does not repeat</option><option value="daily">Daily</option>
+          <option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option>
+        </select>
+      </label>
+      <div class="repeat" id="repeat">
+        <label class="every"><span>Every</span><input type="number" name="every" min="1" max="99" value="1"><span id="unit">weeks</span></label>
+        <fieldset class="f" id="days" style="border:0;padding:0"><legend class="kicker" style="margin-bottom:6px">On</legend>
+          <div class="days">
+            <label><input type="checkbox" name="days" value="1" aria-label="Monday"><span>M</span></label>
+            <label><input type="checkbox" name="days" value="2" aria-label="Tuesday"><span>T</span></label>
+            <label><input type="checkbox" name="days" value="3" aria-label="Wednesday"><span>W</span></label>
+            <label><input type="checkbox" name="days" value="4" aria-label="Thursday"><span>T</span></label>
+            <label><input type="checkbox" name="days" value="5" aria-label="Friday"><span>F</span></label>
+            <label><input type="checkbox" name="days" value="6" aria-label="Saturday"><span>S</span></label>
+            <label><input type="checkbox" name="days" value="0" aria-label="Sunday"><span>S</span></label>
+          </div>
+        </fieldset>
+        <label class="f"><span class="kicker">Until (optional)</span><input type="date" name="until"></label>
+      </div>
+      <label class="f"><span class="kicker">Details</span><textarea name="notes" maxlength="4000" placeholder="Where, who, what to bring…"></textarea></label>
+      <p class="note" id="series" hidden>Changes apply to every occurrence.</p>
+    </div>
+    <div class="df">
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button class="btn primary"><i data-i="check"></i>Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="settings" aria-labelledby="sTitle">
+  <form id="sform" novalidate>
+    <div class="dh"><span class="kicker" id="sTitle">Settings</span><button type="button" class="ib" data-close id="sClose" aria-label="Close"><i data-i="x"></i></button></div>
+    <div class="db">
+      <p class="note" id="sMsg">Paste the schedule's access token (ask whoever shared it) and your name.</p>
+      <label class="f"><span class="kicker">Your name</span><input name="name" required maxlength="40" autocomplete="given-name"></label>
+      <label class="f"><span class="kicker">Access token</span><input name="token" type="password" required autocomplete="off" spellcheck="false"></label>
+      <label class="f"><span class="kicker">Theme</span>
+        <select name="mode"><option value="">Follow device</option><option value="dark">Dark</option><option value="light">Light</option></select>
+      </label>
+      <button type="button" class="btn" id="share"><i data-i="link"></i>Copy share link</button>
+      <p class="note">Anyone with the token or link can read and edit this schedule.</p>
+    </div>
+    <div class="df">
+      <button type="button" class="btn danger" id="forget">Forget token</button>
+      <button class="btn primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toasts" popover="manual" aria-live="polite"></div>
+
+<script src="recur.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

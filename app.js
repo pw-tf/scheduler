@@ -1,0 +1,288 @@
+const DB = 'https://scheduler-pw-tf.aws-ap-southeast-2.turso.io/v2/pipeline';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const fmtD = (s, o) => parse(s).toLocaleDateString(undefined, { timeZone: 'UTC', ...o });
+const UNITS = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' };
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+// Lucide line icons
+const ICONS = {
+  left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>',
+  settings: '<path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
+  list: '<path d="M3 6h.01M3 12h.01M3 18h.01M8 6h13M8 12h13M8 18h13"/>',
+  week: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 10v12M15 10v12"/>',
+  month: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/>',
+  plus: '<path d="M5 12h14M12 5v14"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', check: '<path d="M20 6 9 17l-5-5"/>',
+  repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+  user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  trash: '<path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+  pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>',
+};
+const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
+
+const S = { view: 'day', day: today(), entries: [], loaded: false, current: null, editing: null };
+
+// ---------- data ----------
+const arg = v => v == null ? { type: 'null' } : Number.isInteger(v) ? { type: 'integer', value: String(v) } : { type: 'text', value: String(v) };
+async function q(sql, args = []) {
+  const res = await fetch(DB, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + localStorage.token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ requests: [{ type: 'execute', stmt: { sql, args: args.map(arg) } }, { type: 'close' }] }),
+  });
+  if (res.status === 401 || res.status === 403) { openSettings('That token was rejected. Paste a valid one.'); throw new Error('auth'); }
+  if (!res.ok) throw new Error(`Database error (${res.status})`);
+  const r = (await res.json()).results[0];
+  if (r.type === 'error') throw new Error(r.error.message);
+  const { cols, rows } = r.response.result;
+  return rows.map(row => Object.fromEntries(row.map((v, i) => [cols[i].name, v.type === 'integer' ? Number(v.value) : v.value ?? null])));
+}
+const fail = err => err.message === 'auth' || toast(err.message === 'Failed to fetch' ? "Can't reach the database. Check your connection." : err.message, 'err');
+
+// ponytail: loads every entry and expands repeats client-side; filter by date in SQL if this grows past a few thousand rows
+async function load() {
+  try { S.entries = await q('SELECT * FROM entries'); S.loaded = true; render(); } catch (e) { fail(e); }
+}
+
+// ---------- views ----------
+const on = day => S.entries.filter(e => occursOn(e, day))
+  .sort((a, b) => (a.time || '').localeCompare(b.time || '') || a.title.localeCompare(b.title));
+
+const row = (e, day, i) => `<button class="row" data-id="${e.id}" data-on="${day}" style="--i:${i}">
+  <span class="tm">${e.time ? esc(e.time) + (e.end_time ? `<small>${esc(e.end_time)}</small>` : '') : '<span class="kicker">All day</span>'}</span>
+  <span class="ti">${esc(e.title)}</span>${e.freq !== 'none' ? icon('repeat') : ''}</button>`;
+
+function relDay(d) {
+  const t = today();
+  return { [t]: 'Today', [addDays(t, 1)]: 'Tomorrow', [addDays(t, -1)]: 'Yesterday' }[d];
+}
+
+function dayView() {
+  const t = today(), items = on(S.day);
+  const strip = range(weekStart(S.day), 7).map(d => `<button data-day="${d}" aria-pressed="${d === S.day}" class="${d === t ? 'today' : ''}"
+    aria-label="${fmtD(d, { weekday: 'long', day: 'numeric', month: 'long' })}">
+    <span class="dow">${fmtD(d, { weekday: 'narrow' })}</span><span class="n">${+d.slice(8)}</span>
+    <span class="dot ${on(d).length ? '' : 'no'}"></span></button>`).join('');
+  return `<div class="strip">${strip}</div>` + (items.length
+    ? `<div class="list">${items.map((e, i) => row(e, S.day, i)).join('')}</div>`
+    : `<div class="empty">${icon('month')}<p>Nothing on ${relDay(S.day)?.toLowerCase() || fmtD(S.day, { weekday: 'long', day: 'numeric', month: 'long' })}.</p>
+       <button class="btn" data-add>${icon('plus')}Add something</button></div>`);
+}
+
+function weekView() {
+  const t = today();
+  return `<div class="weekv">${range(weekStart(S.day), 7).map(d => {
+    const items = on(d);
+    return `<section class="card ${d === t ? 'today' : ''}">
+      <button class="notch" data-day="${d}">${fmtD(d, { weekday: 'short', day: 'numeric' })}</button>
+      ${items.length ? items.map((e, i) => row(e, d, i)).join('') : '<p class="none">Nothing planned</p>'}</section>`;
+  }).join('')}</div>`;
+}
+
+function monthView() {
+  const t = today(), first = S.day.slice(0, 8) + '01', start = weekStart(first), m = S.day.slice(5, 7);
+  const weeks = Math.ceil((diff(start, first) + daysIn(first)) / 7);
+  const head = range(start, 7).map(d => `<span class="kicker">${fmtD(d, { weekday: 'narrow' })}</span>`).join('');
+  const cells = range(start, weeks * 7).map((d, i) => {
+    const items = on(d);
+    return `<button class="cell ${d.slice(5, 7) !== m ? 'out' : ''} ${d === t ? 'today' : ''}" data-day="${d}" aria-pressed="${d === S.day}" style="animation-delay:${i * 6}ms"
+      aria-label="${fmtD(d, { weekday: 'long', day: 'numeric', month: 'long' })}, ${items.length} ${items.length === 1 ? 'entry' : 'entries'}">
+      <span class="n">${+d.slice(8)}</span>
+      <span class="dots">${'<b></b>'.repeat(Math.min(items.length, 3))}</span>
+      <span class="chips">${items.slice(0, 3).map(e => `<span>${esc(e.title)}</span>`).join('')}${items.length > 3 ? `<span class="more">+${items.length - 3}</span>` : ''}</span>
+    </button>`;
+  }).join('');
+  return `<div class="monthv">${head}${cells}</div>`;
+}
+
+function renderTop() {
+  const short = { day: 'numeric', month: 'short' };
+  let k = S.day.slice(0, 4), b;
+  if (S.view === 'day') { k = relDay(S.day) || k; b = fmtD(S.day, { weekday: 'short', ...short }); }
+  else if (S.view === 'week') {
+    const ws = weekStart(S.day), we = addDays(ws, 6);
+    b = (ws.slice(5, 7) === we.slice(5, 7) ? +ws.slice(8) : fmtD(ws, short)) + ' – ' + fmtD(we, short);
+  } else b = fmtD(S.day, { month: 'long' });
+  $('#whenK').textContent = k; $('#whenB').textContent = b;
+}
+
+function render() {
+  renderTop();
+  for (const b of document.querySelectorAll('.nav button')) b.setAttribute('aria-pressed', b.dataset.view === S.view);
+  const main = $('#main');
+  main.className = S.view;
+  main.innerHTML = !S.loaded ? `<div class="list">${'<div class="sk"></div>'.repeat(4)}</div>`
+    : S.view === 'day' ? dayView() : S.view === 'week' ? weekView() : monthView();
+}
+
+function step(dir) {
+  S.day = S.view === 'month' ? addMonths(S.day, dir) : addDays(S.day, S.view === 'week' ? 7 * dir : dir);
+  render();
+}
+
+// ---------- details ----------
+function describe(e) {
+  if (e.freq === 'none') return 'Does not repeat';
+  const u = UNITS[e.freq];
+  let s = e.every > 1 ? `Every ${e.every} ${u}s` : `Every ${u}`;
+  if (e.freq === 'weekly') s += ' on ' + (e.days ? e.days.split(',') : [weekday(e.date)]).map(d => DOW[d]).join(', ');
+  if (e.freq === 'monthly') s += ' on the ' + ordinal(+e.date.slice(8));
+  if (e.freq === 'yearly') s += ' on ' + fmtD(e.date, { day: 'numeric', month: 'long' });
+  return s + (e.until ? ', until ' + fmtD(e.until, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+}
+const ordinal = n => n + (n > 10 && n < 14 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');
+const stamp = s => s ? new Date(s.replace(' ', 'T') + 'Z').toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
+
+function openDetails(id, day) {
+  const e = S.entries.find(x => x.id === id);
+  if (!e) return;
+  S.current = e;
+  $('#dWhen').textContent = fmtD(day, { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' +
+    (e.time ? e.time + (e.end_time ? '–' + e.end_time : '') : 'All day');
+  $('#dBody').innerHTML = `<h2 id="dTitle">${esc(e.title)}</h2>
+    <p class="meta">${icon('repeat')}<span>${esc(describe(e))}</span></p>
+    ${e.notes ? `<p class="notes">${esc(e.notes)}</p>` : ''}
+    <p class="meta">${icon('user')}<span>${e.who ? 'Edited by ' + esc(e.who) + ' · ' : ''}${esc(stamp(e.updated_at))}</span></p>`;
+  $('#detail').showModal();
+}
+
+$('#del').onclick = async () => {
+  const e = S.current;
+  if (!confirm(e.freq === 'none' ? `Delete “${e.title}”?` : `Delete every occurrence of “${e.title}”?`)) return;
+  try { await q('DELETE FROM entries WHERE id = ?', [e.id]); $('#detail').close(); toast('Deleted'); load(); } catch (err) { fail(err); }
+};
+$('#edit').onclick = () => openForm(S.current);
+
+// ---------- add / edit ----------
+const FIELDS = ['title', 'date', 'time', 'end_time', 'freq', 'every', 'until', 'notes'];
+function openForm(e) {
+  S.editing = e || null;
+  const form = $('#entry'), el = form.elements;
+  form.reset();
+  const v = e || { date: S.day };
+  for (const k of FIELDS) if (v[k] != null) el[k].value = v[k];
+  const days = (v.days || '').split(',');
+  for (const c of el.days) c.checked = days.includes(c.value);
+  $('#fTitle').textContent = e ? 'Edit entry' : 'New entry';
+  $('#series').hidden = !e || e.freq === 'none';
+  syncRepeat();
+  $('#detail').close();
+  $('#form').showModal();
+  if (!e) el.title.focus();
+}
+
+function syncRepeat() {
+  const el = $('#entry').elements, f = el.freq.value, n = +el.every.value || 1;
+  $('#repeat').hidden = f === 'none';
+  $('#days').hidden = f !== 'weekly';
+  $('#unit').textContent = f in UNITS ? UNITS[f] + (n === 1 ? '' : 's') : '';
+  // weekly with no day ticked repeats on the start date's weekday, so show that
+  if (f === 'weekly' && el.date.value && ![...el.days].some(c => c.checked))
+    for (const c of el.days) c.checked = +c.value === weekday(el.date.value);
+}
+$('#entry').addEventListener('input', syncRepeat);
+
+$('#entry').onsubmit = async ev => {
+  ev.preventDefault();
+  const form = ev.target, el = form.elements, f = el.freq.value, repeats = f !== 'none';
+  const d = {
+    title: el.title.value.trim(), notes: el.notes.value.trim(), date: el.date.value,
+    time: el.time.value || null, end_time: (el.time.value && el.end_time.value) || null,
+    freq: f, every: repeats ? Math.min(99, Math.max(1, parseInt(el.every.value) || 1)) : 1,
+    days: f === 'weekly' ? new FormData(form).getAll('days').join(',') : '',
+    until: (repeats && el.until.value) || null, who: localStorage.name || '',
+  };
+  if (!d.title) return toast('Give it a title', 'err'), el.title.focus();
+  if (!d.date) return toast('Pick a date', 'err'), el.date.focus();
+  if (d.end_time && d.end_time < d.time) return toast('End time is before the start time', 'err');
+  if (d.until && d.until < d.date) return toast('“Until” is before the start date', 'err');
+  const cols = Object.keys(d), vals = Object.values(d);
+  try {
+    // ponytail: last write wins if two people edit the same entry at once
+    if (S.editing) await q(`UPDATE entries SET ${cols.map(c => c + ' = ?')}, updated_at = datetime('now') WHERE id = ?`, [...vals, S.editing.id]);
+    else await q(`INSERT INTO entries (${cols}) VALUES (${cols.map(() => '?')})`, vals);
+    $('#form').close();
+    toast(S.editing ? 'Saved' : 'Added');
+    if (!S.editing) S.day = d.date;
+    load();
+  } catch (err) { fail(err); }
+};
+
+// ---------- settings ----------
+const applyMode = () => document.documentElement.dataset.mode =
+  localStorage.mode || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+const ready = () => localStorage.token && localStorage.name;
+
+function openSettings(msg) {
+  const el = $('#sform').elements;
+  el.name.value = localStorage.name || ''; el.token.value = localStorage.token || ''; el.mode.value = localStorage.mode || '';
+  $('#sMsg').textContent = msg || "Paste the schedule's access token (ask whoever shared it) and your name.";
+  $('#sMsg').classList.toggle('err', !!msg);
+  $('#sClose').hidden = !ready();
+  $('#share').hidden = $('#forget').hidden = !localStorage.token;
+  for (const d of document.querySelectorAll('dialog[open]')) d.close();
+  $('#settings').showModal();
+}
+$('#settings').addEventListener('cancel', e => ready() || e.preventDefault());
+$('#sform').onsubmit = e => {
+  e.preventDefault();
+  const el = e.target.elements, name = el.name.value.trim(), token = el.token.value.trim();
+  if (!name || !token) return toast('Your name and the token are both needed', 'err');
+  localStorage.name = name; localStorage.token = token;
+  el.mode.value ? (localStorage.mode = el.mode.value) : localStorage.removeItem('mode');
+  applyMode();
+  $('#settings').close();
+  load();
+};
+$('#share').onclick = () => navigator.clipboard.writeText(location.href.split('#')[0] + '#token=' + encodeURIComponent(localStorage.token))
+  .then(() => toast('Link copied. Anyone with it can edit the schedule.'), () => toast("Couldn't copy. Copy the token field instead.", 'err'));
+$('#forget').onclick = () => confirm('Forget the token on this device?') && (localStorage.removeItem('token'), location.reload());
+
+// ---------- toasts ----------
+function toast(msg, kind = 'ok') {
+  const box = $('#toasts'), t = document.createElement('div');
+  t.className = 'toast ' + kind;
+  t.innerHTML = icon(kind === 'ok' ? 'check' : 'alert') + '<span></span>';
+  t.lastChild.textContent = msg;
+  box.append(t);
+  if (box.matches(':popover-open')) box.hidePopover();
+  box.showPopover(); // re-show so it stacks above any open dialog
+  setTimeout(() => { t.remove(); if (!box.children.length) box.hidePopover(); }, 5000);
+}
+
+// ---------- wiring ----------
+for (const el of document.querySelectorAll('[data-i]')) el.outerHTML = icon(el.dataset.i);
+$('#prev').onclick = () => step(-1);
+$('#next').onclick = () => step(1);
+$('#todayBtn').onclick = () => { S.day = today(); render(); };
+$('#add').onclick = () => openForm();
+$('#settingsBtn').onclick = () => openSettings();
+$('#when').onclick = () => { const j = $('#jump'); j.value = S.day; try { j.showPicker(); } catch { j.focus(); } };
+$('#jump').onchange = e => { if (e.target.value) { S.day = e.target.value; render(); } };
+$('.nav').onclick = e => { const b = e.target.closest('[data-view]'); if (b) { S.view = b.dataset.view; render(); } };
+$('#main').onclick = e => {
+  const r = e.target.closest('[data-id]');
+  if (r) return openDetails(+r.dataset.id, r.dataset.on);
+  const d = e.target.closest('[data-day]');
+  if (d) { S.day = d.dataset.day; S.view = 'day'; render(); }
+  if (e.target.closest('[data-add]')) openForm();
+};
+document.addEventListener('click', e => e.target.closest('[data-close]')?.closest('dialog').close());
+$('#detail').onclick = e => e.target === e.currentTarget && e.currentTarget.close(); // tap backdrop
+document.addEventListener('keydown', e => {
+  if (document.querySelector('dialog[open]') || e.target.closest('input, textarea, select')) return;
+  if (e.key === 'ArrowLeft') step(-1);
+  if (e.key === 'ArrowRight') step(1);
+});
+// ponytail: refreshes when the tab regains focus, not live; poll or use a push service if people need instant updates
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && ready() && load());
+
+// Share links carry the token in the hash: save it, then strip it from the address bar.
+const h = new URLSearchParams(location.hash.slice(1));
+for (const k of ['token', 'name']) if (h.get(k)) localStorage[k] = h.get(k);
+if (h.has('token')) history.replaceState(null, '', location.pathname + location.search);
+
+render();
+ready() ? load() : openSettings();
