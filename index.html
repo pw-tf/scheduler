@@ -69,7 +69,8 @@ button { background:none; border:0; cursor:pointer; text-align:inherit }
 .btn.danger { color:var(--error); border-color:color-mix(in oklch, var(--error) 30%, transparent) }
 .btn.danger:hover { background:color-mix(in oklch, var(--error) 14%, transparent) }
 
-main { padding:16px 16px 160px; max-width:760px; margin:0 auto; animation:in 360ms var(--ease) both }
+main { padding:16px 16px 160px; max-width:760px; margin:0 auto; animation:in 360ms var(--ease); touch-action:pan-y pinch-zoom; transition:transform var(--t2) var(--ease) }
+body { overflow-x:clip }
 main.week, main.month { max-width:1180px }
 
 /* Bottom nav on phones, icon rail from 960px */
